@@ -9,6 +9,8 @@ the tag, and the macOS package by hand` in `docs/decisions.md`.
 `.github/workflows/release.yml` runs on a `v*` tag, and on a manual button that stops at a workflow
 artifact. That button is the dry run, and GitHub offers it for workflows on the default branch
 alone, so the release job is proved from `master` rather than from the branch that adds it.
+`.github/workflows/update-manifest.yml` runs when the draft is published, and attaches `update.json`;
+its manual button writes it again for a tag that is already published.
 
 ## The version is authored in one place
 
@@ -113,6 +115,11 @@ derived from one build, so they agree or something is stale.
 gh release edit vX.Y.Z   --title "vX.Y.Z — <the same phrase>"   --notes-file <notes describing both platforms>   --draft=false
 ```
 
+Publishing starts `update-manifest`, which attaches `update.json` listing both installers. Both
+have to be attached before the draft is published; a release published with one gets a manifest
+with one, and `gh workflow run update-manifest -f tag=vX.Y.Z` writes it again once the other is
+there.
+
 ## The macOS package is signed, notarized and stapled
 
 **`task dist:setup:notarized`, and nothing else is handed to anybody.** `task dist:setup` produces
@@ -182,3 +189,7 @@ xcrun stapler validate /tmp/check/<the .pkg>       # the ticket travelled with t
 ```
 
 Check the copy GitHub serves rather than the one on the build machine. That is the file people get.
+
+```sh
+gh release download vX.Y.Z -p update.json -O -    # the version, and both installers with their sha-256
+```

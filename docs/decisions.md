@@ -898,6 +898,23 @@ anything is attached; the `ci` job calls `ci.yml` and the build waits for it.
 manual button for workflows on the default branch, so the dry run happens on `master`: the same job
 without the tag, stopping at a workflow artifact and touching no release.
 
+## A published release carries `update.json`
+
+**Publishing a release attaches `update.json`**, the file an app reads from
+`releases/latest/download/update.json` to learn that a newer version is out: the version, the tag,
+that version's `CHANGELOG.md` section, the release page, and one installer per platform with its
+size and SHA-256. `.github/workflows/update-manifest.yml` writes it, in the shape of personal-rules'
+`update-manifest.schema.json`.
+
+**On publishing, never on the tag.** The tag leaves a draft and the macOS package arrives from a Mac
+afterwards, so a manifest written at the tag would list one platform, and `releases/latest` does not
+point at a draft anyway. Published is the first moment both installers are there and the release is
+the one an app would find.
+
+**A platform's key comes from the installer's name**: `.exe` is `windows`, `.pkg` is `macos`, and
+`x86_64` or `aarch64` in the name is the architecture. A prerelease gets a manifest too, and
+`releases/latest` never points at it, so no app is offered one.
+
 ## Release notes are what a reader needs to decide and to install
 
 **The notes answer two questions and stop**: what is new, and how to install it. An opening line,
