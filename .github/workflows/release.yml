@@ -87,9 +87,14 @@ jobs:
       # v3 rather than v2, for the reason ci.yml pins `actions/checkout` at v7: v2 targets Node 20,
       # which the runners force onto Node 24 and warn about on every run. Its one breaking change is
       # that Node 24 runtime, which a GitHub-hosted runner already provides.
+      #
+      # **Task is pinned exactly**, for the reason the toolchain is: the Taskfile runs through Task's
+      # embedded shell, and a new Task can change that shell under a tag nobody else changed. Under 3.55.0,
+      # whose shell carries core utilities of its own, `task dist:setup` fails with a bare `not found`.
+      # Raise it in a change of its own, proved with this workflow's manual button first.
       - uses: arduino/setup-task@v3
         with:
-          version: 3.x
+          version: 3.53.1
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # **`task dist:setup` and not the script**, so that what a tag builds is what RELEASE.md tells
