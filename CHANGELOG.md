@@ -8,6 +8,14 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each version links to its release, and that is where the installers live along with the install
 steps for each platform and the SHA-256 of every artifact.
 
+## [1.13.0] - 2026-12-17
+
+### Added
+
+- The window says when a newer version is out, with a link to download it. It checks once a day,
+  stays quiet when it cannot reach GitHub, and `--no-update-check` or `"no_update_check": true` in
+  `settings.json` turns it off.
+
 ## [1.12.0] - 2026-09-18
 
 ### Added
@@ -120,6 +128,7 @@ The first release from this repository.
 - The fetch is a library function reported as events rather than a program that prints, which is
   what lets one sequence answer for both programs.
 
+[1.13.0]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.13.0
 [1.12.0]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.12.0
 [1.11.0]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.11.0
 [1.10.0]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.10.0
