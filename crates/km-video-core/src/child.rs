@@ -26,19 +26,20 @@
 
 use std::process::Command;
 
-/// The flag itself, from `winbase.h`.
+/// What each platform does to a command, chosen whole by file so that CI can tell which platform a
+/// change touches.
 #[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[path = "child/windows.rs"]
+mod platform;
+#[cfg(not(windows))]
+#[path = "child/other.rs"]
+mod platform;
 
 /// Starts this command without a console window, and is a no-op off Windows.
 ///
 /// Returns the command so it can be wrapped around a `Command::new` in an expression, which is how
 /// most call sites here read.
 pub fn without_a_console_window(command: &mut Command) -> &mut Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
+    platform::hide_console(command);
     command
 }
