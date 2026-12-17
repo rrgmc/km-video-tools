@@ -110,6 +110,16 @@ done
 # store-credentials`; the Apple ID and password behind it never leave the data-protection keychain,
 # which is why a name is all this repository ever holds.
 KM_NOTARY_PROFILE="${KM_NOTARY_PROFILE:-km-video-tools}"
+
+# **`KM_NOTARY_KEYCHAIN` names the keychain that profile is stored in, where it is not the default
+# one.** A runner has no login session for the default to belong to, so the release workflow stores
+# the profile in a keychain made for the job (tools/platform/macos/ci-keychain.sh) and names it here.
+# A desk leaves it unset. Expanded with `+` at every use, because bash 3.2 -- the one macOS ships --
+# calls an empty array unbound under `set -u`.
+NOTARY_KEYCHAIN=()
+if [ -n "${KM_NOTARY_KEYCHAIN:-}" ]; then
+  NOTARY_KEYCHAIN=(--keychain "$KM_NOTARY_KEYCHAIN")
+fi
 KM_SIGN_INSTALLER_IDENTITY="${KM_SIGN_INSTALLER_IDENTITY:-}"
 
 # Exactly one, or say which. Zero is a machine without the certificate; several is a choice this
@@ -182,7 +192,8 @@ if [ "$NOTARIZE" -eq 1 ]; then
   # Asked of Apple rather than of the keychain. `notarytool` keeps its credentials in the
   # data-protection keychain, which the legacy `security` CLI cannot see into, so a local probe
   # reports a working profile missing.
-  if ! xcrun notarytool history --keychain-profile "$KM_NOTARY_PROFILE" >/dev/null 2>&1; then
+  if ! xcrun notarytool history --keychain-profile "$KM_NOTARY_PROFILE" \
+         ${NOTARY_KEYCHAIN[@]+"${NOTARY_KEYCHAIN[@]}"} >/dev/null 2>&1; then
     echo "installer: no notarytool credentials are stored under \"$KM_NOTARY_PROFILE\"." >&2
     echo "           xcrun notarytool store-credentials $KM_NOTARY_PROFILE \\" >&2
     echo "             --apple-id <apple-id> --team-id $(printf '%s' "$KM_SIGN_IDENTITY" | sed -n 's/.*(\(.*\))/\1/p')" >&2
@@ -423,10 +434,11 @@ echo "      bytes       $(wc -c < "$PKG" | tr -d ' ')"
 # machine that cannot reach Apple is refused exactly as an unsigned package would be.
 if [ "$NOTARIZE" -eq 1 ]; then
   echo "== notarizing (this waits on Apple)"
-  if ! xcrun notarytool submit "$PKG" --keychain-profile "$KM_NOTARY_PROFILE" --wait; then
+  if ! xcrun notarytool submit "$PKG" --keychain-profile "$KM_NOTARY_PROFILE" \
+         ${NOTARY_KEYCHAIN[@]+"${NOTARY_KEYCHAIN[@]}"} --wait; then
     echo "installer: Apple did not accept the package." >&2
     echo "           The submission id is above; what it objected to is in:" >&2
-    echo "             xcrun notarytool log <submission-id> --keychain-profile $KM_NOTARY_PROFILE" >&2
+    echo "             xcrun notarytool log <submission-id> --keychain-profile $KM_NOTARY_PROFILE ${KM_NOTARY_KEYCHAIN:+--keychain $KM_NOTARY_KEYCHAIN}" >&2
     exit 1
   fi
   xcrun stapler staple "$PKG"
