@@ -32,6 +32,7 @@ pub mod job;
 pub mod opener;
 pub mod server;
 pub mod settings;
+pub mod update;
 pub mod views;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -133,6 +134,14 @@ pub struct Cli {
     /// For this run only. It is not remembered.
     #[arg(long, value_name = "PATH")]
     pub yt_dlp: Option<PathBuf>,
+
+    // For this run only, the rule `--yt-dlp` follows. `no_update_check` in the settings file is the
+    // lasting form.
+    /// Do not check for a newer version.
+    ///
+    /// Without this, the program checks once a day and mentions a newer version on its pages.
+    #[arg(long)]
+    pub no_update_check: bool,
 
     /// Say more. Twice for a great deal more.
     #[arg(short, long, action = clap::ArgAction::Count)]
@@ -270,6 +279,11 @@ pub fn run(shell: Shell) -> Result<()> {
         state.open_list(&list);
     }
 
+    // After the bind, so a second copy that only hands its list over never reaches the network.
+    if !cli.no_update_check && !state.settings().no_update_check {
+        update::start(&runtime, &state);
+    }
+
     say(&format!("{} is at {url}", server::APP_NAME));
     if cli.lan {
         say(
@@ -392,6 +406,7 @@ mod tests {
             "somewhere",
             "--yt-dlp",
             "/opt/bin/yt-dlp",
+            "--no-update-check",
             "-vv",
         ])
         .expect("parses");
@@ -399,6 +414,7 @@ mod tests {
         assert!(cli.lan && cli.open);
         assert_eq!(cli.data_dir, Some(PathBuf::from("somewhere")));
         assert_eq!(cli.yt_dlp, Some(PathBuf::from("/opt/bin/yt-dlp")));
+        assert!(cli.no_update_check);
         assert_eq!(cli.verbose, 2);
     }
 }
