@@ -779,13 +779,19 @@ diverge far.
 and one a tool can parse. In the file somebody opens to compare two versions, that is worth more than
 a voice shared with the documents around it.
 
-**`tools/dev/check-prose.sh` skips it**, because `used to` and `no longer` are what an entry is made
-of rather than a lapse into narration. It is the only path exempt for what it says; the other two are
-exempt for what they are.
+**`tools/dev/check-prose.sh` skips it and the fragments in `changelog.d/`**, because `used to` and
+`no longer` are what an entry is made of rather than a lapse into narration. They are the only paths
+exempt for what they say; the other two are exempt for what they are.
 
-**The entry is written in the version-bump commit**, which is the one arrangement where the number
-and the entry cannot disagree. `RELEASE.md` step 1 says so. The link it carries points at a release
-that does not exist until step 5.
+**Each change a user would notice adds a fragment, and the release merges them.** A branch that
+changes what somebody using either program sees adds `changelog.d/<branch>.<type>.md`, with `type`
+one of the Keep a Changelog sections, and never edits `CHANGELOG.md`. Two branches open at once then
+never conflict over the same lines, and the entry is written by whoever made the change, while it
+is fresh. CI checks a fragment's name and content and never fails a pull request for a missing one.
+
+**The entry is assembled in the version-bump commit**, from the fragments, which that commit
+deletes. That is the one arrangement where the number and the entry cannot disagree. `RELEASE.md`
+step 1 says so. The link it carries points at a release that does not exist until step 6.
 
 ## What a user reads is written in plain application language
 
@@ -819,13 +825,16 @@ argument around the fact.
 ## Nothing reaches master except through a pull request
 
 **A repository ruleset on `master` requires a pull request, and nobody can bypass it**, the owner
-included. It also requires both CI jobs, `check (ubuntu-latest)` and `check (windows-latest)`, to
-pass, and it refuses a force-push or a deletion of the branch.
+included. It also requires the one check `CI result` to pass on a branch that is up to date with
+`master`, and it refuses a force-push or a deletion of the branch.
 
-The repository is public, so `master` is what anybody who clones it builds. A direct push skips the
-Windows job, and that job is the only one that sees Windows path rules and the `#[cfg(windows)]`
-code. A bypass for the owner would leave the release commit as the one change that reaches `master`
-without CI, and that is the commit people install.
+The repository is public, so `master` is what anybody who clones it builds. A direct push skips CI,
+and a bypass for the owner would leave the release commit as the one change that reaches `master`
+without it, and that is the commit people install.
+
+**`CI result` and not the platform jobs.** `CI is tiered` below runs Windows and macOS only on some
+pull requests, and a required check that does not report holds the merge for good. `CI result`
+always reports, and fails when any job it waits on failed.
 
 **A pull request needs no approving review.** The project has one maintainer, and GitHub does not let
 an author approve their own pull request, so a required review would block every merge.
@@ -836,6 +845,28 @@ line is where the history says what a branch did.
 
 **Tags are outside the rule.** A release is tagged on `master` after its pull request merges, and the
 tag is pushed on its own. `RELEASE.md`'s *Merge, then tag* has the commands.
+
+## CI is tiered: Linux on a pull request, every platform before a release
+
+**A pull request runs Linux, and adds Windows or macOS only when it changes a file only that
+platform compiles.** Every platform runs on a push to `master`, on the release tag, on a change to a
+workflow, the toolchain pin or `Cargo.lock`, and on a pull request labelled `ci:full`. Documentation,
+changelog fragments and a version-only change build nothing. `.github/workflows/ci.yml` holds the
+path rules, through the reusable `changes` workflow of the personal-rules repository.
+
+**Linux is the quick tier because it is the cheapest runner**, and its path rules are the Unix ones
+macOS shares. GitHub bills Windows at 2x and macOS at 10x, and most changes here are shared code that
+Linux compiles the same way.
+
+**Code only one platform compiles lives in a file of its own**: `src/<module>/windows.rs`,
+`macos.rs` and `other.rs` beside the module, picked by one `#[cfg] #[path] mod platform;` and with
+the same functions in each, so call sites carry no `cfg`. The `platforms` lines in `ci.yml` name
+those files, and that is how a pull request knows to run Windows or macOS. A condition inside a
+shared file is invisible to them: a change there runs Linux only, unless the pull request carries
+`ci:full`.
+
+**The cost is a break on another platform that shows on `master` after the merge.** A red `master`
+run is fixed before anything else.
 
 ## The Windows installer is built by the tag, and the macOS package by hand
 
@@ -865,14 +896,30 @@ version the tree does not build therefore produces no artifact at all, rather th
 correctly labelled for a build nobody asked for. That is the failure `A staged folder is chosen by
 the manifest and named by the binary` describes, reached by a different road.
 
-**`task check` is not repeated in that workflow.** A tag sits on a merge commit that
-`check (ubuntu-latest)` and `check (windows-latest)` have already passed, which is what
-`Nothing reaches master except through a pull request` guarantees, and the round trip says more
-about the artifact than a second test run would.
+**The whole CI runs on the tag before the installer is built.** A pull request runs Linux alone
+unless it touched a platform's own files, so the tag is where every platform is proved before
+anything is attached; the `ci` job calls `ci.yml` and the build waits for it.
 
 `workflow_dispatch` is how the workflow is proved before a tag depends on it. GitHub offers the
 manual button for workflows on the default branch, so the dry run happens on `master`: the same job
 without the tag, stopping at a workflow artifact and touching no release.
+
+## A published release carries `update.json`
+
+**Publishing a release attaches `update.json`**, the file an app reads from
+`releases/latest/download/update.json` to learn that a newer version is out: the version, the tag,
+that version's `CHANGELOG.md` section, the release page, and one installer per platform with its
+size and SHA-256. `.github/workflows/update-manifest.yml` writes it, in the shape of personal-rules'
+`update-manifest.schema.json`.
+
+**On publishing, never on the tag.** The tag leaves a draft and the macOS package arrives from a Mac
+afterwards, so a manifest written at the tag would list one platform, and `releases/latest` does not
+point at a draft anyway. Published is the first moment both installers are there and the release is
+the one an app would find.
+
+**A platform's key comes from the installer's name**: `.exe` is `windows`, `.pkg` is `macos`, and
+`x86_64` or `aarch64` in the name is the architecture. A prerelease gets a manifest too, and
+`releases/latest` never points at it, so no app is offered one.
 
 ## Release notes are what a reader needs to decide and to install
 

@@ -22,6 +22,20 @@ use wry::WebViewBuilder;
 
 use crate::server::{APP_NAME, State};
 
+/// What only some platforms do to the window — its icons and its application menu — chosen whole by
+/// file so that CI can tell which platform a change touches.
+#[cfg(windows)]
+#[path = "desktop/windows.rs"]
+mod platform;
+#[cfg(target_os = "macos")]
+#[path = "desktop/macos.rs"]
+mod platform;
+#[cfg(not(any(windows, target_os = "macos")))]
+#[path = "desktop/other.rs"]
+mod platform;
+
+use platform::{install_app_menu, with_icons};
+
 /// What this program sends its own event loop.
 ///
 /// One variant, because there is one thing anything outside the loop ever needs of the window:
@@ -175,112 +189,6 @@ fn build_window(
     };
 
     Some((window, webview))
-}
-
-/// Puts this program's mark on the window.
-///
-/// **The executable already carries the icon and the window does not get it for free.** `build.rs`
-/// writes it into the resource section, which is what Explorer, the Start menu and the taskbar
-/// button read *before* the process starts — but a window is created from a class with no icon set,
-/// so without this the title bar and the running taskbar button show Windows' default. The picture
-/// was right in every place except the one somebody is looking at.
-///
-/// **Two icons, because Windows keeps two.** `with_window_icon` sets `ICON_SMALL`, which is the
-/// title bar, and `with_taskbar_icon` sets `ICON_BIG`, which is the button and Alt-Tab.
-///
-/// **And the size is asked for rather than left to default, which is the trap.** `from_resource`
-/// with no size passes `LR_DEFAULTSIZE`, meaning the *large* metric — so the title bar would get a
-/// 32-pixel drawing squashed into 16, which on a mark this small is the difference between two
-/// letters and a smudge. The `.ico` carries real 16, 32, 48 and 256 frames; each ask picks one.
-#[cfg(windows)]
-fn with_icons(builder: WindowBuilder) -> WindowBuilder {
-    use tao::platform::windows::WindowBuilderExtWindows as _;
-
-    builder
-        .with_window_icon(icon_at(16))
-        .with_taskbar_icon(icon_at(256))
-}
-
-/// One frame out of the executable's own icon resource.
-///
-/// `None` never stops the window opening: an icon that could not be loaded is a blemish, and a
-/// program that refuses to run over one is a bug.
-#[cfg(windows)]
-fn icon_at(side: u32) -> Option<tao::window::Icon> {
-    use tao::platform::windows::IconExtWindows as _;
-
-    /// Which resource holds the icon: `winresource`'s default application icon id, which is what
-    /// `build.rs`'s `set_icon` writes. Named rather than spelled `1` at the call site, because the
-    /// two have to agree and nothing checks that they do.
-    const ICON_ORDINAL: u16 = 1;
-
-    let wanted = tao::dpi::PhysicalSize::new(side, side);
-    match tao::window::Icon::from_resource(ICON_ORDINAL, Some(wanted)) {
-        Ok(icon) => Some(icon),
-        Err(error) => {
-            tracing::debug!(%error, side, "no icon in this executable; Windows' default it is");
-            None
-        }
-    }
-}
-
-/// Everywhere else the platform already has the picture.
-///
-/// macOS reads the bundle's `CFBundleIconFile`, which `tools/dist/cmd.sh` writes; Linux never builds
-/// this feature.
-#[cfg(not(windows))]
-fn with_icons(builder: WindowBuilder) -> WindowBuilder {
-    builder
-}
-
-/// The application menu, on the one platform that has one.
-///
-/// **Predefined items throughout**, each of which takes an optional title override that is not
-/// given: the platform's own wording — translated, and with the application's name already in it
-/// where AppKit puts one — is better than anything spelled here.
-#[cfg(target_os = "macos")]
-fn install_app_menu() -> Result<muda::Menu> {
-    use muda::{PredefinedMenuItem, Submenu};
-
-    let bar = muda::Menu::new();
-
-    // AppKit takes the bold name from the bundle and ignores this title, but a submenu has to be
-    // given one and the program's own name is the least surprising thing to meet in a debugger.
-    let app = Submenu::new(APP_NAME, true);
-    bar.append(&app)?;
-    app.append_items(&[
-        &PredefinedMenuItem::about(None, None),
-        &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::hide(None),
-        &PredefinedMenuItem::hide_others(None),
-        &PredefinedMenuItem::show_all(None),
-        &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::quit(None),
-    ])?;
-
-    let edit = Submenu::new("Edit", true);
-    bar.append(&edit)?;
-    edit.append_items(&[
-        &PredefinedMenuItem::undo(None),
-        &PredefinedMenuItem::redo(None),
-        &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::cut(None),
-        &PredefinedMenuItem::copy(None),
-        &PredefinedMenuItem::paste(None),
-        &PredefinedMenuItem::select_all(None),
-    ])?;
-
-    bar.init_for_nsapp();
-    Ok(bar)
-}
-
-/// Everywhere else there is no application menu to put anything in.
-///
-/// **Windows is one of those places as much as Linux is.** It has window menus, which are a
-/// different thing and not wanted here: this window is one page and has no commands of its own.
-#[cfg(not(target_os = "macos"))]
-fn install_app_menu() -> Result<()> {
-    Ok(())
 }
 
 /// Where the webview keeps its profile.

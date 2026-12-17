@@ -16,10 +16,15 @@ name: release
 # artifact.
 #
 # **This is not a required status check.** It never runs on a pull request, so a ruleset naming it
-# would wait for a job that cannot start. `check (ubuntu-latest)` and `check (windows-latest)` are
-# the two the ruleset names, and a tag sits on a merge commit that has already passed them — which
-# is what `Nothing reaches master except through a pull request` guarantees, and why `task check` is
-# not repeated here.
+# would wait for a job that cannot start.
+#
+# **The whole CI runs first, on every platform.** A pull request runs Linux alone unless it touched a
+# platform's own files, so the tag is where Windows and macOS are proved before anything is built
+# from it. See `CI is tiered: Linux on a pull request, every platform before a release` in
+# docs/decisions.md.
+#
+# **A tag with a suffix (`v1.13.0-rc.1`) makes a prerelease**, which `releases/latest` never points
+# at, so an app checking for updates does not offer it.
 
 on:
   push:
@@ -38,7 +43,14 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
+  # Every platform must pass CI before the installer is built.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   windows:
+    needs: ci
     runs-on: windows-latest
 
     # `lto = "thin"` with `codegen-units = 1` over the wry/tao stack, then a compile and a round trip
@@ -157,8 +169,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" \
-            --draft \
+            --draft "${prerelease[@]}" \
             --title "$GITHUB_REF_NAME" \
             --notes "The notes are written by hand and the macOS package attached from a Mac. See RELEASE.md."
           gh release upload "$GITHUB_REF_NAME" "$setup" --clobber

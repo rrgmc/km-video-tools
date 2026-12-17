@@ -1,0 +1,122 @@
+name: update-manifest
+
+# **Attaches `update.json` to a release when it is published**, so an app can learn about a newer
+# version from https://github.com/rrgmc/km-video-tools/releases/latest/download/update.json. The
+# schema is personal-rules' `update-manifest.schema.json`: the version, the tag, the changelog
+# section, the release page and one download per platform with its size and SHA-256.
+#
+# **On publishing and not on the tag**, because the tag makes a draft and the macOS package is
+# attached from a Mac afterwards. Only a published release is one `releases/latest` points at, and
+# only then are both installers there to be listed. See `A published release carries update.json`
+# in docs/decisions.md.
+#
+# `workflow_dispatch` writes it again for a tag that is already published, replacing the old one.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release to write update.json for, for example v1.13.0
+        required: true
+        type: string
+
+concurrency:
+  group: update-manifest-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # The only scope, because the last step uploads to the release.
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+    steps:
+      # The tag's own tree, for its CHANGELOG.md section.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Write update.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          release=$(gh release view "$TAG" --json tagName,isDraft,isPrerelease,publishedAt,url,assets)
+          if [ "$(jq -r .isDraft <<< "$release")" = true ]; then
+            echo "update-manifest: $TAG is still a draft; publish it first" >&2
+            exit 1
+          fi
+          version=${TAG#v}
+
+          # The platform key of a release file, from its name: <os>-<arch>, or nothing for a file
+          # that is not an installer.
+          platform() {
+            local os arch
+            case "$1" in
+              *.exe | *.msi) os=windows ;;
+              *.pkg | *.dmg) os=macos ;;
+              *.AppImage | *.deb | *.rpm) os=linux ;;
+              *) return 0 ;;
+            esac
+            case "$1" in
+              *x86_64* | *amd64*) arch=x86_64 ;;
+              *aarch64* | *arm64*) arch=aarch64 ;;
+              *universal*) arch=universal ;;
+              *) echo "$os"; return 0 ;;
+            esac
+            echo "$os-$arch"
+          }
+
+          mkdir -p "$RUNNER_TEMP/assets"
+          assets='{}'
+          while IFS=$'\t' read -r name url size digest; do
+            key=$(platform "$name")
+            [ -n "$key" ] || continue
+            if jq -e --arg k "$key" 'has($k)' <<< "$assets" > /dev/null; then
+              echo "update-manifest: two installers for $key; $name is left out" >&2
+              continue
+            fi
+            # GitHub's own digest where it has one, and the file's own hash where it does not.
+            sha=${digest#sha256:}
+            if ! [[ $sha =~ ^[0-9a-f]{64}$ ]]; then
+              gh release download "$TAG" --pattern "$name" --dir "$RUNNER_TEMP/assets" --clobber
+              sha=$(sha256sum "$RUNNER_TEMP/assets/$name" | awk '{print $1}')
+            fi
+            assets=$(jq -c --arg k "$key" --arg n "$name" --arg u "$url" --arg s "$sha" --argjson z "$size" \
+              '. + {($k): {name: $n, url: $u, sha256: $s, size: $z}}' <<< "$assets")
+          done < <(jq -r '.assets[] | select(.name != "update.json") | [.name, .url, .size, (.digest // "")] | @tsv' <<< "$release")
+
+          if [ "$assets" = '{}' ]; then
+            echo "update-manifest: $TAG has no installer to list" >&2
+            exit 1
+          fi
+
+          # The version's section of CHANGELOG.md, from its heading to the next one.
+          notes=$(awk -v v="$version" '
+            /^## \[/ { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found' CHANGELOG.md | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}')
+
+          jq -n \
+            --arg version "$version" \
+            --arg tag "$TAG" \
+            --arg published "$(jq -r .publishedAt <<< "$release")" \
+            --argjson prerelease "$(jq -r .isPrerelease <<< "$release")" \
+            --arg notes "$notes" \
+            --arg url "$(jq -r .url <<< "$release")" \
+            --argjson assets "$assets" \
+            '{schema: 1, version: $version, tag: $tag, published: $published,
+              prerelease: $prerelease, notes: $notes, url: $url,
+              assets: ($assets | to_entries | sort_by(.key) | from_entries)}' \
+            > "$RUNNER_TEMP/update.json"
+          cat "$RUNNER_TEMP/update.json"
+
+          gh release upload "$TAG" "$RUNNER_TEMP/update.json" --clobber

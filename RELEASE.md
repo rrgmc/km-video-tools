@@ -9,6 +9,8 @@ the tag, and the macOS package by hand` in `docs/decisions.md`.
 `.github/workflows/release.yml` runs on a `v*` tag, and on a manual button that stops at a workflow
 artifact. That button is the dry run, and GitHub offers it for workflows on the default branch
 alone, so the release job is proved from `master` rather than from the branch that adds it.
+`.github/workflows/update-manifest.yml` runs when the draft is published, and attaches `update.json`;
+its manual button writes it again for a tag that is already published.
 
 ## The version is authored in one place
 
@@ -41,8 +43,10 @@ The commit goes on a branch of its own and reaches `master` through a pull reque
 change. See `Nothing reaches master except through a pull request` in `docs/decisions.md`.
 
 **`CHANGELOG.md` gains its entry in that same commit**, which is the one arrangement where the
-number and the entry cannot disagree. It carries the date, the sections `Keep a Changelog` names,
-and a link to the release, and that link is dead until the draft is published. Keep it to what a
+number and the entry cannot disagree. It is assembled from the fragments in `changelog.d/`, which
+the commit deletes, and `changelog.d/README.md` has their shape. It carries the date, the sections
+`Keep a Changelog` names, and a link to the release, and that link is dead until the draft is
+published. Keep it to what a
 reader deciding whether to upgrade needs; the install steps and the checksums belong to the notes.
 
 ### 2. Prove the tree
@@ -51,14 +55,13 @@ reader deciding whether to upgrade needs; the install steps and the checksums be
 task check          # toolchain pin, fmt, clippy -D warnings, tests
 ```
 
-Run it on **both** platforms before tagging, and know that the numbers differ: two tests live behind
-`#[cfg(all(test, target_os = "macos"))]` in `crates/km-video-downloader/src/alert.rs` and run
-nowhere else. CI has no macOS runner, so a `task check` on a Mac is the only thing that compiles the
-`#[cfg(target_os = "macos")]` code at all.
+Run it on **both** platforms before tagging, and know that the numbers differ: two tests live in
+`crates/km-video-downloader/src/alert/macos.rs` and run on macOS alone. CI runs every platform on
+`master` and again on the tag, so a red run there stops the release before the installer is built.
 
 ### 3. Merge, then tag
 
-Open a pull request for the release branch and merge it once both CI jobs pass. Then tag the merge
+Open a pull request for the release branch and merge it once `CI result` passes. Then tag the merge
 commit on `master` with an annotated tag whose message is the bare version:
 
 ```sh
@@ -113,6 +116,11 @@ derived from one build, so they agree or something is stale.
 ```sh
 gh release edit vX.Y.Z   --title "vX.Y.Z — <the same phrase>"   --notes-file <notes describing both platforms>   --draft=false
 ```
+
+Publishing starts `update-manifest`, which attaches `update.json` listing both installers. Both
+have to be attached before the draft is published; a release published with one gets a manifest
+with one, and `gh workflow run update-manifest -f tag=vX.Y.Z` writes it again once the other is
+there.
 
 ## The macOS package is signed, notarized and stapled
 
@@ -183,3 +191,7 @@ xcrun stapler validate /tmp/check/<the .pkg>       # the ticket travelled with t
 ```
 
 Check the copy GitHub serves rather than the one on the build machine. That is the file people get.
+
+```sh
+gh release download vX.Y.Z -p update.json -O -    # the version, and both installers with their sha-256
+```
