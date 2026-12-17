@@ -881,8 +881,8 @@ that `pkgutil`, `stapler` and `spctl` accept the package.
 **The macOS package is signed and notarized on the runner, or not built.** The signed, notarized,
 stapled `.pkg` is the only macOS file anybody is handed, because a downloaded unsigned one is refused
 by Gatekeeper. The two Developer ID certificates, Application for the code and Installer for the
-package, reach the job as one base64 `.p12` in repository secrets, beside the Apple ID and the
-app-specific password `notarytool` signs in with. `tools/platform/macos/ci-keychain.sh` imports them
+package, reach the job as a base64 `.p12` in repository secrets, beside the App Store Connect API
+key `notarytool` signs in with. `tools/platform/macos/ci-keychain.sh` imports them
 into a keychain made for the job and stores the notary profile there, which is the state
 `installer.sh --notarize` expects of a Mac, so signing is written once. A run without those secrets
 fails naming the missing ones; there is no unsigned fallback to publish by mistake. RELEASE.md lists

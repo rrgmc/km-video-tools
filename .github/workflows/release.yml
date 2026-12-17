@@ -174,13 +174,13 @@ jobs:
   # so there is no unsigned fallback: without the signing values the job fails at the keychain step,
   # naming the ones that are missing, and `release` attaches nothing.
   #
-  # **The certificates arrive as one base64 `.p12` holding both identities**, the Developer ID
-  # Application that signs the code and the Developer ID Installer that signs the package.
-  # `tools/platform/macos/ci-keychain.sh` puts them and the notarytool profile in a keychain made for
-  # the job, which is what `installer.sh --notarize` looks for on a Mac, so the build is the same
-  # `task dist:setup:notarized` a person types. The team id is a variable rather than a secret,
-  # because every signature prints it. The names are the karaoke app's, so one set of values serves
-  # both repositories.
+  # **The certificates arrive as a base64 `.p12` holding both identities**, the Developer ID
+  # Application that signs the code and the Developer ID Installer that signs the package, and
+  # `notarytool` signs in with an App Store Connect API key. The secret names are the ones every macOS
+  # release of the owner's repositories reads, so one set of values serves all of them.
+  # `tools/platform/macos/ci-keychain.sh` puts the identities and the notarytool profile in a
+  # keychain made for the job, which is what `installer.sh --notarize` looks for on a Mac, so the
+  # build is the same `task dist:setup:notarized` a person types.
   #
   # **The secrets reach the keychain step and nothing else.** The build runs cargo, and with it every
   # dependency's build script; none of those needs an Apple password in its environment.
@@ -217,11 +217,12 @@ jobs:
       - name: Signing keychain
         run: bash tools/platform/macos/ci-keychain.sh create
         env:
-          KM_MACOS_CERTIFICATES_P12_B64: ${{ secrets.KM_MACOS_CERTIFICATES_P12_B64 }}
-          KM_MACOS_CERTIFICATES_PASSWORD: ${{ secrets.KM_MACOS_CERTIFICATES_PASSWORD }}
-          KM_NOTARY_APPLE_ID: ${{ secrets.KM_NOTARY_APPLE_ID }}
-          KM_NOTARY_PASSWORD: ${{ secrets.KM_NOTARY_PASSWORD }}
-          KM_APPLE_TEAM_ID: ${{ vars.KM_APPLE_TEAM_ID }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATES_P12_B64: ${{ secrets.MACOS_CERTIFICATES_P12_B64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
 
       # Stages and signs both programs, builds and signs the package, submits it to Apple, staples
       # the ticket, and refuses to finish unless `pkgutil`, `stapler` and `spctl` all accept the

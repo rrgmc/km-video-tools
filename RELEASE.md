@@ -31,28 +31,28 @@ workflow builds each on a runner of that platform, and attaches the pair once bo
 **A tag is not a finished release.** The notes are written by hand to describe both, which is why
 the tag leaves a draft.
 
-The macOS job signs and notarizes with values held as repository settings, under the names the
-karaoke app's release uses:
+The macOS job signs and notarizes with repository secrets, under the names every macOS release of
+the owner's repositories reads:
 
-| Name | Kind | Holds |
-|---|---|---|
-| `KM_MACOS_CERTIFICATES_P12_B64` | secret | one `.p12` with the Developer ID Application and the Developer ID Installer certificates, each with its private key, base64-encoded |
-| `KM_MACOS_CERTIFICATES_PASSWORD` | secret | the password that `.p12` was exported with |
-| `KM_NOTARY_APPLE_ID` | secret | the Apple ID `notarytool` signs in with |
-| `KM_NOTARY_PASSWORD` | secret | an app-specific password for that Apple ID, from appleid.apple.com |
-| `KM_APPLE_TEAM_ID` | variable | the ten-character team identifier both certificates carry |
-
-Export both identities from Keychain Access into one `.p12`, then:
+| Secret | Holds |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | a `.p12` with the Developer ID Application and the Developer ID Installer certificates, each with its private key, base64-encoded |
+| `MACOS_CERTIFICATES_P12_B64` | optional: a second `.p12`, for an Installer identity exported apart, opened with the same password |
+| `MACOS_CERTIFICATE_PASSWORD` | the password the `.p12` was exported with |
+| `NOTARY_API_KEY` | an App Store Connect API key: the `.p8` file's text, or the file in base64 |
+| `NOTARY_API_KEY_ID` | that key's id |
+| `NOTARY_API_ISSUER` | the issuer id shown beside it in App Store Connect |
 
 ```sh
-base64 -i <the .p12> | gh secret set KM_MACOS_CERTIFICATES_P12_B64
-gh secret set KM_MACOS_CERTIFICATES_PASSWORD
-gh secret set KM_NOTARY_APPLE_ID
-gh secret set KM_NOTARY_PASSWORD
-gh variable set KM_APPLE_TEAM_ID --body <team-id>
+base64 -i <the .p12> | gh secret set MACOS_CERTIFICATE_P12
+gh secret set MACOS_CERTIFICATE_PASSWORD
+gh secret set NOTARY_API_KEY < <the .p8>
+gh secret set NOTARY_API_KEY_ID
+gh secret set NOTARY_API_ISSUER
 ```
 
-A run without them fails at the macOS job's keychain step, naming the ones that are missing.
+A run without them fails at the macOS job's keychain step, naming the ones that are missing; a
+`.p12` without both identities fails there too, naming the kind that is absent.
 
 ## Cutting it
 
