@@ -779,13 +779,19 @@ diverge far.
 and one a tool can parse. In the file somebody opens to compare two versions, that is worth more than
 a voice shared with the documents around it.
 
-**`tools/dev/check-prose.sh` skips it**, because `used to` and `no longer` are what an entry is made
-of rather than a lapse into narration. It is the only path exempt for what it says; the other two are
-exempt for what they are.
+**`tools/dev/check-prose.sh` skips it and the fragments in `changelog.d/`**, because `used to` and
+`no longer` are what an entry is made of rather than a lapse into narration. They are the only paths
+exempt for what they say; the other two are exempt for what they are.
 
-**The entry is written in the version-bump commit**, which is the one arrangement where the number
-and the entry cannot disagree. `RELEASE.md` step 1 says so. The link it carries points at a release
-that does not exist until step 5.
+**Each change a user would notice adds a fragment, and the release merges them.** A branch that
+changes what somebody using either program sees adds `changelog.d/<branch>.<type>.md`, with `type`
+one of the Keep a Changelog sections, and never edits `CHANGELOG.md`. Two branches open at once then
+never conflict over the same lines, and the entry is written by whoever made the change, while it
+is fresh. CI checks a fragment's name and content and never fails a pull request for a missing one.
+
+**The entry is assembled in the version-bump commit**, from the fragments, which that commit
+deletes. That is the one arrangement where the number and the entry cannot disagree. `RELEASE.md`
+step 1 says so. The link it carries points at a release that does not exist until step 6.
 
 ## What a user reads is written in plain application language
 

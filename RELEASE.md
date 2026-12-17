@@ -43,8 +43,10 @@ The commit goes on a branch of its own and reaches `master` through a pull reque
 change. See `Nothing reaches master except through a pull request` in `docs/decisions.md`.
 
 **`CHANGELOG.md` gains its entry in that same commit**, which is the one arrangement where the
-number and the entry cannot disagree. It carries the date, the sections `Keep a Changelog` names,
-and a link to the release, and that link is dead until the draft is published. Keep it to what a
+number and the entry cannot disagree. It is assembled from the fragments in `changelog.d/`, which
+the commit deletes, and `changelog.d/README.md` has their shape. It carries the date, the sections
+`Keep a Changelog` names, and a link to the release, and that link is dead until the draft is
+published. Keep it to what a
 reader deciding whether to upgrade needs; the install steps and the checksums belong to the notes.
 
 ### 2. Prove the tree

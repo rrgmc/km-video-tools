@@ -14,6 +14,7 @@ programs over one library, and a `docs/` that says why each piece is the way it 
 | [`README.md`](README.md) | what the two programs do, for somebody using them |
 | [`RELEASE.md`](RELEASE.md) | cutting a release — the version's one home, and one setup program per platform |
 | [`CHANGELOG.md`](CHANGELOG.md) | what changed in each release, newest first |
+| [`changelog.d/README.md`](changelog.d/README.md) | the fragment a change somebody using the programs would notice adds, instead of an edit to `CHANGELOG.md` |
 | `crates/km-video-downloader/static/README.md`, `icon/README.md` | the two folders carrying a trap of their own |
 
 **A decision is authoritative over anything here that disagrees with it**; where the two conflict,

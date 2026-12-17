@@ -78,7 +78,7 @@ SHAPES=(
 #
 # Nothing else is exempt, `docs/decisions.md` included: that file is where somebody writes up a
 # decision they have just made, which is where this rule is most easily broken.
-EXEMPT='^(tools/dev/check-prose\.sh|crates/km-video-downloader/static/htmx\.min\.js|CHANGELOG\.md)$'
+EXEMPT='^(tools/dev/check-prose\.sh|crates/km-video-downloader/static/htmx\.min\.js|CHANGELOG\.md|changelog\.d/[^/]+\.(added|changed|deprecated|removed|fixed|security)\.md)$'
 
 # Text this repository writes: documents, and the languages whose comments carry reasoning. `.xml`
 # and `.iss` are in because the macOS `Distribution` and the Inno Setup script each argue a version
