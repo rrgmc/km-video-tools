@@ -8,6 +8,13 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each version links to its release, and that is where the installers live along with the install
 steps for each platform and the SHA-256 of every artifact.
 
+## [1.13.2] - 2026-12-17
+
+### Fixed
+
+- 1.13.1 has no macOS package. This release is the same program with a signed, notarized macOS
+  package beside the Windows installer, and every release from this one on carries both.
+
 ## [1.13.1] - 2026-12-17
 
 ### Fixed
@@ -135,6 +142,7 @@ The first release from this repository.
 - The fetch is a library function reported as events rather than a program that prints, which is
   what lets one sequence answer for both programs.
 
+[1.13.2]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.13.2
 [1.13.1]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.13.1
 [1.13.0]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.13.0
 [1.12.0]: https://github.com/rrgmc/km-video-tools/releases/tag/v1.12.0
