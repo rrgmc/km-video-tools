@@ -921,6 +921,46 @@ the one an app would find.
 `x86_64` or `aarch64` in the name is the architecture. A prerelease gets a manifest too, and
 `releases/latest` never points at it, so no app is offered one.
 
+## A newer release is offered on the page, and `curl` fetches the manifest
+
+**`km-video-downloader` reads `update.json` at most once a day and mentions a newer version at the
+top of both pages**, with a link to this platform's installer: the `assets` key `<os>-<arch>`, then
+`<os>`, then the release page. `km-video-downloader/src/update.rs` holds all of it.
+
+**Every failure is silent, and nothing waits on it.** No `curl`, no network, a timeout or a document
+that does not parse all mean nothing to offer. The last answer is read from a small file before the
+first page is drawn, and the fetch runs on a blocking task the server never waits for; its answer
+reaches the next page drawn, never a reload that would cost somebody what they had typed.
+
+**The record keeps the document rather than the verdict**, in `update-check.json` beside
+`settings.json`, so after an upgrade the same manifest is read against the new version and offers
+nothing. The time is written whether or not the fetch worked, so a machine without a network tries
+once a day rather than at every start.
+
+**A stable version newer than the running one, or nothing.** A prerelease is never offered, whether
+the manifest's flag or its version says so, and a running release candidate is offered the release
+it led to. Only an `https://` link goes on the page: the manifest is a document from the network,
+and an `href` is where a `javascript:` link would run.
+
+**`curl` and not an HTTP crate.** The build needs no C compiler, and an HTTPS client in Rust brings
+a TLS stack whose crypto compiles C: both of rustls' providers do, `ring` through `cc` and
+`aws-lc-rs` through `cmake` as well. A client over the platform's own TLS (`native-tls`) links OpenSSL on Linux. `curl` ships
+with Windows 10 and later and with macOS, is on nearly every Linux desktop, and this program already
+runs other programs for a living; where it is missing, that is one more silent failure. The version
+comparison is written out rather than taken from the `semver` crate, because a tag here is always
+`X.Y.Z` or `X.Y.Z-rc.N` and comparing two of them is a page of code.
+
+**The window's link leaves the window.** The notice's links carry `target="_blank"`, which the
+webview's new-window handler sends to the system browser.
+
+**Off with `--no-update-check` for a run, or `no_update_check` in `settings.json` for good**, the
+split `--yt-dlp` follows: a flag is what somebody asked for today. The setting is worded as the
+refusal so that a settings file written without it means the check runs.
+
+**In the window's crate and not in `km-video-core`**, because `km-video-fetch` has no page to put a
+notice on and `A binary crate here is a command line and its output` keeps the core to what two
+programs both need.
+
 ## Release notes are what a reader needs to decide and to install
 
 **The notes answer two questions and stop**: what is new, and how to install it. An opening line,
