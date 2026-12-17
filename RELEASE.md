@@ -1,9 +1,9 @@
 # Releasing
 
 A release is a tag, a GitHub release, and one setup program per platform attached to it. Pushing the
-tag builds the Windows installer on a runner and attaches it to a draft release; the macOS package
-is built, signed and notarized on a Mac and attached by hand. See `The Windows installer is built by
-the tag, and the macOS package by hand` in `docs/decisions.md`.
+tag builds the Windows installer and the signed, notarized macOS package, each on a runner of its
+own platform, and attaches both to a draft release. See `The tag builds both setup programs, and
+notarizes the macOS one` in `docs/decisions.md`.
 
 `.github/workflows/ci.yml` runs on pushes and pull requests to `master` and publishes nothing.
 `.github/workflows/release.yml` runs on a `v*` tag, and on a manual button that stops at a workflow
@@ -24,12 +24,35 @@ binary, so a folder name cannot disagree with the program inside it. `dist_stage
 folder by the manifest and the binary inside still says what it is. The tag build asks the same
 question of the tag: `vX.Y.Z` has to equal what the executable answers, or the job attaches nothing.
 
-## The two halves arrive at different times
+## Each platform builds its own half
 
-Inno Setup is a Windows program and `pkgbuild` is a macOS one. Neither cross-builds, so a release
-needs both platforms and only one of them is a runner. **A tag is not a finished release.** The
-macOS package is attached afterwards and the notes are written then to describe both, which is why
+Inno Setup is a Windows program and `pkgbuild` is a macOS one. Neither cross-builds, so the release
+workflow builds each on a runner of that platform, and attaches the pair once both have succeeded.
+**A tag is not a finished release.** The notes are written by hand to describe both, which is why
 the tag leaves a draft.
+
+The macOS job signs and notarizes with repository secrets, under the names every macOS release of
+the owner's repositories reads:
+
+| Secret | Holds |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | a `.p12` with the Developer ID Application and the Developer ID Installer certificates, each with its private key, base64-encoded |
+| `MACOS_CERTIFICATES_P12_B64` | optional: a second `.p12`, for an Installer identity exported apart, opened with the same password |
+| `MACOS_CERTIFICATE_PASSWORD` | the password the `.p12` was exported with |
+| `NOTARY_API_KEY` | an App Store Connect API key: the `.p8` file's text, or the file in base64 |
+| `NOTARY_API_KEY_ID` | that key's id |
+| `NOTARY_API_ISSUER` | the issuer id shown beside it in App Store Connect |
+
+```sh
+base64 -i <the .p12> | gh secret set MACOS_CERTIFICATE_P12
+gh secret set MACOS_CERTIFICATE_PASSWORD
+gh secret set NOTARY_API_KEY < <the .p8>
+gh secret set NOTARY_API_KEY_ID
+gh secret set NOTARY_API_ISSUER
+```
+
+A run without them fails at the macOS job's keychain step, naming the ones that are missing; a
+`.p12` without both identities fails there too, naming the kind that is absent.
 
 ## Cutting it
 
@@ -55,9 +78,9 @@ reader deciding whether to upgrade needs; the install steps and the checksums be
 task check          # toolchain pin, fmt, clippy -D warnings, tests
 ```
 
-Run it on **both** platforms before tagging, and know that the numbers differ: two tests live in
-`crates/km-video-downloader/src/alert/macos.rs` and run on macOS alone. CI runs every platform on
-`master` and again on the tag, so a red run there stops the release before the installer is built.
+CI runs every platform on `master` and again on the tag, so a red run there stops the release before
+either installer is built. The test counts differ between platforms: two tests live in
+`crates/km-video-downloader/src/alert/macos.rs` and run on macOS alone.
 
 ### 3. Merge, then tag
 
@@ -81,35 +104,27 @@ tag still goes straight to the remote.
 gh run watch $(gh run list --workflow release --limit 1 --json databaseId -q '.[0].databaseId')
 ```
 
-It stages both programs, compiles the installer, installs and uninstalls it, checks the tag against
-what the executable answers, and leaves a draft release with
-`km-video-tools-setup-X.Y.Z-x86_64.exe` attached. **The run summary is where the notes come from**:
-it carries that file's SHA-256, its size and the commit it was built from, which is what
-**Verification** below asks for.
+The Windows job stages both programs, compiles the installer, installs and uninstalls it. The macOS
+job stages and signs both programs, builds and signs the package, has Apple notarize it, staples the
+ticket and checks the result with `pkgutil`, `stapler` and `spctl`. Each checks the tag against
+what its executable answers. The `release` job then leaves a draft release with
+`km-video-tools-setup-X.Y.Z-x86_64.exe` and `km-video-tools-setup-X.Y.Z-aarch64.pkg` attached.
 
-### 5. Build the macOS package, and attach it
+**The run summary is where the notes come from**: it carries each file's SHA-256, its size and the
+commit it was built from, which is what **Checksums** in the notes asks for.
 
-From a Mac, on the tagged commit:
+**A failure on either platform attaches nothing.** Fix what stopped it — an expired certificate, a
+secret not set, Apple's notary service unreachable — and press *Re-run failed jobs*; the jobs that
+passed are kept, and `release` runs once both have.
+
+### 5. Check the draft
 
 ```sh
-git pull --ff-only origin master
-git rev-parse HEAD vX.Y.Z^{commit}    # the same sha twice, and a clean tree
-task check
-task clean:old                        # take away older staged versions -- see the trap below
-task dist:setup:notarized
-shasum -a 256 dist/setup/macos/<the artifact>
-gh release upload vX.Y.Z dist/setup/macos/<the artifact>
+gh release view vX.Y.Z --json assets -q '.assets[].name'   # the .exe and the .pkg
 ```
 
-Before attaching, confirm the number in every place it landed: the staged folder's name, both
-binaries' `--version`, both staged `README.txt` files, and the package's own name. They are all
-derived from one build, so they agree or something is stale.
-
-> **The trap `clean:old` exists for.** A staged folder carries its version in its name, so a build of
-> one version lands *beside* another rather than replacing it. A carrier that searched for its
-> payload would find the wrong one, and everything downstream would then agree about it, because the
-> version is read out of those same executables. `dist_staged_dir()` names the folder instead of
-> searching, and `clean:old` stops there being a second one to find. Run it first.
+Confirm the version in both names is the tag's. Each job already refused a binary that disagreed
+with the tag, so a wrong number here means a wrong tag.
 
 ### 6. Write the notes, and publish the draft
 
@@ -117,10 +132,9 @@ derived from one build, so they agree or something is stale.
 gh release edit vX.Y.Z   --title "vX.Y.Z — <the same phrase>"   --notes-file <notes describing both platforms>   --draft=false
 ```
 
-Publishing starts `update-manifest`, which attaches `update.json` listing both installers. Both
-have to be attached before the draft is published; a release published with one gets a manifest
-with one, and `gh workflow run update-manifest -f tag=vX.Y.Z` writes it again once the other is
-there.
+Publishing starts `update-manifest`, which attaches `update.json` listing both installers. A release
+published with one gets a manifest with one, and `gh workflow run update-manifest -f tag=vX.Y.Z`
+writes it again once the other is there.
 
 ## The macOS package is signed, notarized and stapled
 
@@ -155,7 +169,20 @@ Three traps, each of which is refused or asserted by the script rather than left
   no output after `== building the package`. Answer it with *Always Allow*. A build blocked on an
   invisible dialog looks exactly like one that has hung.
 
-Credentials are stored once per machine and never appear in the tree:
+### On the runner
+
+`tools/platform/macos/ci-keychain.sh` gives the macOS job what a Mac already has. It decodes the
+`.p12` into a keychain made for the job, sets the key partition list so `codesign` and `productbuild`
+use the keys without the dialog above, puts the keychain on the search list where `security
+find-identity` finds each identity alone, and stores the notary profile in it. `KM_NOTARY_KEYCHAIN`
+and `KM_NOTARY_PROFILE` tell the script where that profile is. The keychain is deleted when the job
+ends, failed or not.
+
+### On a Mac
+
+The same file can be built by hand, and attached with `gh release upload vX.Y.Z <the .pkg>
+--clobber` to a draft the tag made. Credentials are stored once per machine and never appear in the
+tree:
 
 ```sh
 xcrun notarytool store-credentials km-video-tools --apple-id <apple-id> --team-id <team-id>
@@ -165,6 +192,21 @@ The password it asks for is an app-specific one from appleid.apple.com. Ask Appl
 `xcrun notarytool history --keychain-profile km-video-tools` — and not the keychain: `notarytool`
 uses the data-protection keychain, which the `security` CLI cannot see into, so a local probe reports
 a working profile missing.
+
+Then, on the tagged commit:
+
+```sh
+git rev-parse HEAD vX.Y.Z^{commit}    # the same sha twice, and a clean tree
+task clean:old                        # take away older staged versions -- see the trap below
+task dist:setup:notarized
+```
+
+> **The trap `clean:old` exists for.** A staged folder carries its version in its name, so a build of
+> one version lands *beside* another rather than replacing it. A carrier that searched for its
+> payload would find the wrong one, and everything downstream would then agree about it, because the
+> version is read out of those same executables. `dist_staged_dir()` names the folder instead of
+> searching, and `clean:old` stops there being a second one to find. A runner starts with an empty
+> `dist/` and skips it.
 
 The Windows installer is unsigned and there is no equivalent for it. That needs a purchased
 certificate, and until there is one SmartScreen stops a first run.

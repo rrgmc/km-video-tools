@@ -1,19 +1,26 @@
 name: release
 
-# **The Windows half of a release is built here and the macOS half by hand.** `pkgbuild` needs two
-# Developer ID certificates and a stored `notarytool` profile, which are a machine's keychain rather
-# than a repository's secrets; Inno Setup needs a Windows machine and nothing else, and a runner is
-# one. See `The Windows installer is built by the tag, and the macOS package by hand` in
-# docs/decisions.md.
+# **Both setup programs are built here, one runner each, and a tag attaches the pair to a draft.**
+# Inno Setup is a Windows program and `pkgbuild` a macOS one, and neither cross-builds, so each
+# platform builds its own and the `release` job attaches both. See `The tag builds both setup
+# programs, and notarizes the macOS one` in docs/decisions.md.
 #
-# **A tag produces a draft, never a published release.** A tag is not a finished release: the macOS
-# package is attached afterwards from a Mac, and the notes are written to describe both. RELEASE.md
-# has the steps either side of this job.
+# | Job     | Runs on   | Produces                                                          |
+# |---------|-----------|-------------------------------------------------------------------|
+# | ci      | `ci.yml`  | nothing: every check, on every platform, before either build      |
+# | windows | windows   | `km-video-tools-setup-X.Y.Z-x86_64.exe`                           |
+# | macos   | macos     | `km-video-tools-setup-X.Y.Z-aarch64.pkg`, notarized and stapled   |
+# | release | ubuntu    | the draft release, with both attached                             |
+#
+# **A tag produces a draft, never a published release.** The notes are written by hand to describe
+# both platforms, and publishing is what starts update-manifest.yml. RELEASE.md has the steps either
+# side of this workflow.
 #
 # **`workflow_dispatch` is the dry run**, and it is the only one there is — the manual button is
 # offered for workflows on the default branch, so this file proves itself on `master` before a tag
-# asks it for something people install. It stops before the release, uploading only a workflow
-# artifact.
+# asks it for something people install. It runs every job, signing and notarizing included, and
+# `release` gathers both files and stops before the draft, so each setup program is left as a
+# workflow artifact to open.
 #
 # **This is not a required status check.** It never runs on a pull request, so a ruleset naming it
 # would wait for a job that cannot start.
@@ -31,9 +38,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# **`cancel-in-progress: false`**, against ci.yml's. The round trip inside the installer script
-# installs the product, reads the registry and uninstalls it; a job cancelled between those leaves a
-# runner holding an installed build and HKCU keys that nothing will now remove.
+# **`cancel-in-progress: false`**, against ci.yml's. The round trip inside the Windows installer
+# script installs the product, reads the registry and uninstalls it; a job cancelled between those
+# leaves a runner holding an installed build and HKCU keys that nothing will now remove.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -43,7 +50,7 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  # Every platform must pass CI before the installer is built.
+  # Every platform must pass CI before either installer is built.
   ci:
     uses: ./.github/workflows/ci.yml
     permissions:
@@ -57,11 +64,14 @@ jobs:
     # on top of it. The default of 360 minutes is a stuck job billed for six hours.
     timeout-minutes: 60
 
-    # **The only scope, and only because the last step creates a release.** A job's block replaces the
-    # default set rather than adding to it, so everything this does not name is unavailable to
-    # anything the job runs.
+    # **Read-only, because `release` is the job that writes.** A job's block replaces the default
+    # set rather than adding to it, so everything this does not name is unavailable to anything the
+    # job runs.
     permissions:
-      contents: write
+      contents: read
+
+    outputs:
+      asset: ${{ steps.artifact.outputs.asset }}
 
     steps:
       - uses: actions/checkout@v7
@@ -95,9 +105,8 @@ jobs:
       # **`task dist:setup` and not the script**, so that what a tag builds is what RELEASE.md tells
       # somebody to type. The `platforms:` fan-out picks the Windows arm on its own.
       #
-      # `task clean:old` is skipped, and it is the one step of RELEASE.md's that a runner does not
-      # need: it exists so that a staged build cannot land beside an older one, and `dist/` here is
-      # empty.
+      # `task clean:old` is skipped: it exists so that a staged build cannot land beside an older
+      # one, and `dist/` here is empty.
       - name: Build the setup program
         run: task dist:setup
 
@@ -106,6 +115,7 @@ jobs:
       # expands in sorted order and would hand a later step the wrong version with nothing
       # disagreeing about it. These are the same two helpers the installer script itself uses.
       - name: The artifact
+        id: artifact
         shell: bash
         run: |
           . tools/dist/common.sh
@@ -114,6 +124,7 @@ jobs:
           [ -f "$setup" ] || { echo "release: the build produced no $setup" >&2; exit 1; }
           printf 'version=%s\n' "$version" >> "$GITHUB_ENV"
           printf 'setup=%s\n'   "$setup"   >> "$GITHUB_ENV"
+          printf 'asset=%s\n'   "${setup##*/}" >> "$GITHUB_OUTPUT"
 
       # **The tag has to agree with the executable it is naming.** RELEASE.md asks a person to
       # confirm the number in every place it landed; this is the one place that cannot be skipped,
@@ -129,13 +140,13 @@ jobs:
             exit 1
           }
 
-      # Always, so that the dry run hands over a file to open.
+      # Always, so that the dry run hands over a file to open, and so that `release` has it to attach.
       #
       # **`archive: false`, so what comes down is the installer and not a zip holding one.** The
       # artifact then takes the file's own name, which carries the version and is the name a person
       # would be handed. `name:` is ignored under that setting, so it is left off rather than
       # written and disbelieved, and `overwrite: true` is there for the reason `--clobber` is on the
-      # release upload below: a re-run of the same commit produces the same name.
+      # release upload: a re-run of the same commit produces the same name.
       #
       # v7 rather than v4 for Node 24, as with the action above, and for `archive:` itself.
       - uses: actions/upload-artifact@v7
@@ -145,8 +156,8 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
-      # RELEASE.md's **Verification** section carries the SHA-256 of every attached installer and the
-      # tree it was built from. The run that produced the file is where both are free.
+      # The notes' **Checksums** carry the SHA-256 of every attached installer, and RELEASE.md takes
+      # them from here. The run that produced the file is where the hash and the commit are free.
       - name: What to put in the notes
         shell: bash
         run: |
@@ -159,20 +170,166 @@ jobs:
             printf '| commit | `%s` |\n' "$GITHUB_SHA"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # **Create the draft only if there is nothing there**, because the other machine may have got
-      # here first: a release made by hand from the Mac is a release this must upload into rather
-      # than fail over. `--clobber` for the same reason in the other direction, so re-running a job
-      # replaces the asset instead of refusing.
-      - name: Attach it to a draft release
+  # **Notarized here or not built at all.** A package Gatekeeper refuses is never handed to anybody,
+  # so there is no unsigned fallback: without the signing values the job fails at the keychain step,
+  # naming the ones that are missing, and `release` attaches nothing.
+  #
+  # **The certificates arrive as a base64 `.p12` holding both identities**, the Developer ID
+  # Application that signs the code and the Developer ID Installer that signs the package, and
+  # `notarytool` signs in with an App Store Connect API key. The secret names are the ones every macOS
+  # release of the owner's repositories reads, so one set of values serves all of them.
+  # `tools/platform/macos/ci-keychain.sh` puts the identities and the notarytool profile in a
+  # keychain made for the job, which is what `installer.sh --notarize` looks for on a Mac, so the
+  # build is the same `task dist:setup:notarized` a person types.
+  #
+  # **The secrets reach the keychain step and nothing else.** The build runs cargo, and with it every
+  # dependency's build script; none of those needs an Apple password in its environment.
+  #
+  # **`macos-latest` is Apple silicon, so the package is `aarch64` and installs on Apple silicon
+  # alone.** `installer.sh` offers an Intel build to both architectures, through Rosetta, and an arm64
+  # one to arm64 only, because a package must not offer itself to a Mac that cannot run it.
+  macos:
+    needs: ci
+    runs-on: macos-latest
+
+    # The same build as the Windows job, then a notarization that waits on Apple, which usually takes
+    # minutes and occasionally much longer.
+    timeout-minutes: 90
+
+    permissions:
+      contents: read
+
+    outputs:
+      asset: ${{ steps.artifact.outputs.asset }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: rustup toolchain install --no-self-update
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: arduino/setup-task@v3
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Signing keychain
+        run: bash tools/platform/macos/ci-keychain.sh create
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATES_P12_B64: ${{ secrets.MACOS_CERTIFICATES_P12_B64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
+
+      # Stages and signs both programs, builds and signs the package, submits it to Apple, staples
+      # the ticket, and refuses to finish unless `pkgutil`, `stapler` and `spctl` all accept the
+      # result. RELEASE.md's `The macOS package is signed, notarized and stapled` lists each check.
+      - name: Build, sign and notarize the setup program
+        run: task dist:setup:notarized
+
+      # Named rather than searched for, for the reason the Windows job gives. The architecture in the
+      # name is the triple's first field, which is how installer.sh names the file.
+      - name: The artifact
+        id: artifact
+        run: |
+          . tools/dist/common.sh
+          triple="$(dist_host_triple)"
+          version="$(dist_version "$(dist_staged_dir km-video-fetch macos)/km-video-fetch")"
+          setup="$(dist_dir setup macos)/km-video-tools-setup-$version-${triple%%-*}.pkg"
+          [ -f "$setup" ] || { echo "release: the build produced no $setup" >&2; exit 1; }
+          printf 'version=%s\n' "$version" >> "$GITHUB_ENV"
+          printf 'setup=%s\n'   "$setup"   >> "$GITHUB_ENV"
+          printf 'asset=%s\n'   "${setup##*/}" >> "$GITHUB_OUTPUT"
+
+      - name: The tag says what the binary says
         if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
+        run: |
+          [ "v$version" = "$GITHUB_REF_NAME" ] || {
+            echo "release: the tag is $GITHUB_REF_NAME and the build is $version." >&2
+            echo "          Bump [workspace.package] version in Cargo.toml, or tag v$version." >&2
+            exit 1
+          }
+
+      # A `.pkg` is one flat file, so `archive: false` hands it over as it is, for the reasons the
+      # Windows job's upload gives.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.setup }}
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+
+      - name: What to put in the notes
+        run: |
+          {
+            printf '### `%s`\n\n' "${setup##*/}"
+            printf '| | |\n|---|---|\n'
+            printf '| version | `%s` |\n' "$version"
+            printf '| sha-256 | `%s` |\n' "$(shasum -a 256 "$setup" | awk '{print $1}')"
+            printf '| bytes | `%s` |\n' "$(wc -c < "$setup" | tr -d ' ')"
+            printf '| commit | `%s` |\n' "$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Always, so a failed or cancelled build leaves no keychain holding the identities on a runner.
+      - name: Delete the signing keychain
+        if: always()
+        run: bash tools/platform/macos/ci-keychain.sh delete
+
+  # **One job attaches both, so the draft is created once.** Two jobs each creating it when they found
+  # none could both find none, and GitHub allows two drafts with one tag. It waits for both builds, so
+  # a tag that fails on either platform attaches nothing, and *Re-run failed jobs* finishes it.
+  #
+  # **It runs on the dry run too**, gathering both files and stopping before the draft, so the button
+  # proves the download as well as the builds.
+  release:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # **The only scope, and only because the last step creates a release.**
+    permissions:
+      contents: write
+
+    steps:
+      # The artifacts are the files themselves, named for what they are, so the pattern is the file
+      # name's prefix and nothing comes down zipped.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: km-video-tools-setup-*
+          merge-multiple: true
+          path: assets
+
+      - name: Both setup programs came down
+        env:
+          WINDOWS: ${{ needs.windows.outputs.asset }}
+          MACOS: ${{ needs.macos.outputs.asset }}
+        run: |
+          for asset in "$WINDOWS" "$MACOS"; do
+            [ -n "$asset" ] && [ -f "assets/$asset" ] || {
+              echo "release: '$asset' is not among what came down:" >&2
+              ls -la assets >&2
+              exit 1
+            }
+          done
+
+      # **Create the draft only if there is nothing there**, so a release somebody started by hand is
+      # one this uploads into rather than fails over. `--clobber` for the same reason in the other
+      # direction, so re-running the job replaces the assets instead of refusing.
+      - name: Attach them to a draft release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          WINDOWS: ${{ needs.windows.outputs.asset }}
+          MACOS: ${{ needs.macos.outputs.asset }}
         run: |
           prerelease=()
           case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" \
             --draft "${prerelease[@]}" \
             --title "$GITHUB_REF_NAME" \
-            --notes "The notes are written by hand and the macOS package attached from a Mac. See RELEASE.md."
-          gh release upload "$GITHUB_REF_NAME" "$setup" --clobber
+            --notes "The notes are written by hand. See RELEASE.md."
+          gh release upload "$GITHUB_REF_NAME" "assets/$WINDOWS" "assets/$MACOS" --clobber

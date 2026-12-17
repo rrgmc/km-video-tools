@@ -5,10 +5,9 @@ name: update-manifest
 # schema is personal-rules' `update-manifest.schema.json`: the version, the tag, the changelog
 # section, the release page and one download per platform with its size and SHA-256.
 #
-# **On publishing and not on the tag**, because the tag makes a draft and the macOS package is
-# attached from a Mac afterwards. Only a published release is one `releases/latest` points at, and
-# only then are both installers there to be listed. See `A published release carries update.json`
-# in docs/decisions.md.
+# **On publishing and not on the tag**, because the tag makes a draft. Only a published release is
+# one `releases/latest` points at. See `A published release carries update.json` in
+# docs/decisions.md.
 #
 # `workflow_dispatch` writes it again for a tag that is already published, replacing the old one.
 

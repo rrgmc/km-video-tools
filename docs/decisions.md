@@ -868,41 +868,53 @@ shared file is invisible to them: a change there runs Linux only, unless the pul
 **The cost is a break on another platform that shows on `master` after the merge.** A red `master`
 run is fixed before anything else.
 
-## The Windows installer is built by the tag, and the macOS package by hand
+## The tag builds both setup programs, and notarizes the macOS one
 
-**Pushing `vX.Y.Z` builds the Windows setup program and attaches it to a draft release.**
-`.github/workflows/release.yml` runs `task dist:setup` on a `windows-latest` runner, so the
-installer people download is compiled by the same command a person would type, and the round trip
-inside `tools/platform/windows/installer.sh` installs it, reads the `.kmvf` association out of the
-registry and uninstalls it before the job is allowed to succeed.
+**Pushing `vX.Y.Z` builds the Windows setup program and the macOS package, and attaches both to a
+draft release.** `.github/workflows/release.yml` runs `task dist:setup` on a `windows-latest` runner
+and `task dist:setup:notarized` on a `macos-latest` one, so each file people download is built by
+the command a person would type. Each command proves its own file before its job may succeed: the
+Windows round trip installs the program, reads the `.kmvf` association out of the registry and
+uninstalls it; the macOS one checks that every shipped executable carries the team identifier and
+that `pkgutil`, `stapler` and `spctl` accept the package.
 
-**The asymmetry is the rule rather than a gap.** Inno Setup needs a Windows machine and nothing
-private. `pkgbuild` needs a Developer ID Application certificate, a Developer ID Installer
-certificate and a stored `notarytool` profile, all of which live in one machine's keychain. The
-signed, notarized, stapled `.pkg` is the only macOS file anybody is handed, so a runner that could
-build an unsigned one would produce nothing publishable. A Mac with those three things is what the
-macOS half costs, and putting the certificates into repository secrets buys a build that still needs
-a person to check it.
+**The macOS package is signed and notarized on the runner, or not built.** The signed, notarized,
+stapled `.pkg` is the only macOS file anybody is handed, because a downloaded unsigned one is refused
+by Gatekeeper. The two Developer ID certificates, Application for the code and Installer for the
+package, reach the job as a base64 `.p12` in repository secrets, beside the App Store Connect API
+key `notarytool` signs in with. `tools/platform/macos/ci-keychain.sh` imports them
+into a keychain made for the job and stores the notary profile there, which is the state
+`installer.sh --notarize` expects of a Mac, so signing is written once. A run without those secrets
+fails naming the missing ones; there is no unsigned fallback to publish by mistake. RELEASE.md lists
+the names.
 
-**A draft, and never a published release.** The second platform's package arrives afterwards and the
-notes are written to describe both, so a tag is not a finished release and a workflow that published
-one would be announcing half of it. The job creates the draft only when there is nothing there,
-because the Mac may reach the release first, and uploads with `--clobber`, so re-running it replaces
-the asset rather than refusing.
+**`macos-latest` is Apple silicon, so the package is `aarch64`.** `installer.sh` offers a native
+arm64 package to arm64 Macs alone, because a package must not offer itself to a Mac that cannot run
+it.
+
+**One job attaches both, once both are built.** Two jobs each creating the draft when they found
+none could both find none, and GitHub allows two drafts for one tag. A tag that fails on either
+platform therefore attaches nothing, and *Re-run failed jobs* finishes it. The job creates the draft
+only when there is none and uploads with `--clobber`, so a re-run replaces the assets rather than
+refusing.
+
+**A draft, and never a published release.** The notes are written by hand to describe both
+platforms, and publishing is what starts `update-manifest.yml`, so a workflow that published would
+announce a release before anybody had said what is in it.
 
 **The tag has to agree with the executable it names.** `dist_version()` reads the number out of the
-built binary, and the job fails when that is not the tag with the `v` taken off. A tag that names a
-version the tree does not build therefore produces no artifact at all, rather than an installer
-correctly labelled for a build nobody asked for. That is the failure `A staged folder is chosen by
-the manifest and named by the binary` describes, reached by a different road.
+built binary, and each build job fails when that is not the tag with the `v` taken off. A tag that
+names a version the tree does not build therefore produces no artifact at all, rather than an
+installer correctly labelled for a build nobody asked for. That is the failure `A staged folder is
+chosen by the manifest and named by the binary` describes, reached by a different road.
 
-**The whole CI runs on the tag before the installer is built.** A pull request runs Linux alone
+**The whole CI runs on the tag before either installer is built.** A pull request runs Linux alone
 unless it touched a platform's own files, so the tag is where every platform is proved before
-anything is attached; the `ci` job calls `ci.yml` and the build waits for it.
+anything is attached; the `ci` job calls `ci.yml` and both builds wait for it.
 
 `workflow_dispatch` is how the workflow is proved before a tag depends on it. GitHub offers the
-manual button for workflows on the default branch, so the dry run happens on `master`: the same job
-without the tag, stopping at a workflow artifact and touching no release.
+manual button for workflows on the default branch, so the dry run happens on `master`: every job
+without the tag, notarizing included, stopping at workflow artifacts and touching no release.
 
 ## A published release carries `update.json`
 
@@ -912,10 +924,9 @@ that version's `CHANGELOG.md` section, the release page, and one installer per p
 size and SHA-256. `.github/workflows/update-manifest.yml` writes it, in the shape of personal-rules'
 `update-manifest.schema.json`.
 
-**On publishing, never on the tag.** The tag leaves a draft and the macOS package arrives from a Mac
-afterwards, so a manifest written at the tag would list one platform, and `releases/latest` does not
-point at a draft anyway. Published is the first moment both installers are there and the release is
-the one an app would find.
+**On publishing, never on the tag.** The tag leaves a draft, and `releases/latest` does not point at
+a draft. Published is the moment the release is the one an app would find, with both installers
+attached and the notes written.
 
 **A platform's key comes from the installer's name**: `.exe` is `windows`, `.pkg` is `macos`, and
 `x86_64` or `aarch64` in the name is the architecture. A prerelease gets a manifest too, and
