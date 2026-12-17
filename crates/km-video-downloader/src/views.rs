@@ -83,6 +83,8 @@ pub struct Index {
     pub results: Vec<job::Arrival>,
     /// Always false here: this page is the fetch. See [`Results::converting`].
     pub converting: bool,
+    /// A newer version to mention, for the layout.
+    pub update: Option<crate::update::Offer>,
 }
 
 /// `GET /` — the whole page.
@@ -204,6 +206,7 @@ fn page(state: &State) -> Index {
         browsers: &km_video_core::args::COOKIE_BROWSERS,
         job: state.job().map(|job| job.view()),
         results: state.job().map(|job| job.results()).unwrap_or_default(),
+        update: state.update(),
     }
 }
 
@@ -250,6 +253,8 @@ pub struct Convert {
     pub results: Vec<job::Arrival>,
     /// Always true here: this page is the conversion. See [`Results::converting`].
     pub converting: bool,
+    /// A newer version to mention, for the layout.
+    pub update: Option<crate::update::Offer>,
 }
 
 /// `GET /convert` — the page that converts videos already on disk.
@@ -274,6 +279,7 @@ pub fn render_convert_page(state: &State) -> Response {
         job: job.as_ref().map(|job| job.view()),
         results: job.map(|job| job.results()).unwrap_or_default(),
         converting: true,
+        update: state.update(),
     })
 }
 

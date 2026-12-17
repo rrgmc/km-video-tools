@@ -23,6 +23,17 @@
 </header>
 
 <main>
+{# A newer release, where the daily check found one. `target="_blank"` is what sends the link to the
+   system browser from the window: the webview's new-window handler opens it there. #}
+{% if let Some(update) = update %}
+<p class="update" role="status">
+  Version {{ update.version }} is available. You have {{ update.running }}.
+  <a href="{{ update.download }}" target="_blank" rel="noopener">Download</a>
+  {% if update.download != update.page %}
+  <a href="{{ update.page }}" target="_blank" rel="noopener">What's new</a>
+  {% endif %}
+</p>
+{% endif %}
 {% block content %}{% endblock %}
 </main>
 

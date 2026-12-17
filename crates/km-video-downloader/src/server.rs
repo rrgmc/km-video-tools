@@ -83,6 +83,8 @@ struct Inner {
     /// crate and a `--no-default-features` build simply never has one to call. `desktop::run`
     /// installs one that wakes its event loop; nothing else does.
     wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// A newer version to mention on every page, where a check found one.
+    update: Mutex<Option<crate::update::Offer>>,
 }
 
 impl State {
@@ -98,6 +100,7 @@ impl State {
                 job: Mutex::new(None),
                 opened: Mutex::new(None),
                 wake: Mutex::new(None),
+                update: Mutex::new(None),
             }),
         }
     }
@@ -205,6 +208,26 @@ impl State {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// The newer version to mention, where there is one.
+    #[must_use]
+    pub fn update(&self) -> Option<crate::update::Offer> {
+        self.inner
+            .update
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Sets what the pages say about a newer version. Drawn on the next page load and not pushed:
+    /// a reload here would cost somebody what they had typed.
+    pub fn set_update(&self, offer: Option<crate::update::Offer>) {
+        *self
+            .inner
+            .update
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = offer;
     }
 
     /// Says how to make the window notice. Called once, by whoever owns one.
@@ -516,6 +539,53 @@ mod tests {
         assert_eq!(state.settings().out, was, "and the folder did not move");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A newer version found by the check is on both pages, with its link, and absent otherwise.
+    #[tokio::test]
+    async fn a_newer_version_is_mentioned_on_both_pages() {
+        let page = |state: State, path: &'static str| async move {
+            let response = router(state)
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .body(Body::empty())
+                        .expect("a request"),
+                )
+                .await
+                .expect("a response");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("a body");
+            String::from_utf8(body.to_vec()).expect("text")
+        };
+
+        let state = state();
+        for path in ["/", "/convert"] {
+            assert!(
+                !page(state.clone(), path).await.contains("is available"),
+                "{path}"
+            );
+        }
+
+        state.set_update(Some(crate::update::Offer {
+            version: "9.9.9".to_owned(),
+            running: "1.0.0".to_owned(),
+            download: "https://example.invalid/setup.exe".to_owned(),
+            page: "https://example.invalid/tag/v9.9.9".to_owned(),
+        }));
+        for path in ["/", "/convert"] {
+            let html = page(state.clone(), path).await;
+            assert!(html.contains("Version 9.9.9 is available"), "{path}");
+            assert!(
+                html.contains(r#"href="https://example.invalid/setup.exe""#),
+                "{path}"
+            );
+            assert!(
+                html.contains(r#"href="https://example.invalid/tag/v9.9.9""#),
+                "{path}"
+            );
+        }
     }
 
     /// `0.0.0.0` is a way of listening, not a place to visit.

@@ -116,6 +116,10 @@ The program serves its page on `127.0.0.1:8181`, which only this computer can re
 password and it writes files as you. `--lan` opens it to your network, so use it only on a network
 you trust.
 
+Once a day it checks whether a newer version is out, and says so at the top of the page with a
+link to download it. `--no-update-check` turns that off for one run, and `"no_update_check": true`
+in its `settings.json` turns it off for good. Nothing is shown when the check cannot reach GitHub.
+
 Windows has two executables. Double-click `km-video-downloader.exe`. Run
 `km-video-downloader-console.exe` from a shell when you want `--help` or other printed output.
 

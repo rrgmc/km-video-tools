@@ -62,6 +62,12 @@ pub struct Settings {
     /// reads here as nothing remembered instead of as a refusal to load the folder beside it.
     #[serde(default)]
     pub video: String,
+    /// Never ask whether a newer version is out. See [`crate::update`].
+    ///
+    /// **Off by default and worded as the refusal**, so a file written before the field existed,
+    /// and `Settings::default()`, both mean the check runs.
+    #[serde(default)]
+    pub no_update_check: bool,
 }
 
 impl Settings {
