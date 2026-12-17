@@ -103,6 +103,15 @@ jobs:
       # `task clean:old` is skipped, and it is the one step of RELEASE.md's that a runner does not
       # need: it exists so that a staged build cannot land beside an older one, and `dist/` here is
       # empty.
+      - name: Diagnose the shell
+        shell: pwsh
+        run: |
+          git --version
+          git --exec-path
+          Get-Command bash -All -ErrorAction SilentlyContinue | ForEach-Object Source
+          Get-ChildItem 'C:\Program Files\Git' | ForEach-Object Name
+          task --dry --verbose dist:setup
+
       - name: Build the setup program
         run: task dist:setup
 
