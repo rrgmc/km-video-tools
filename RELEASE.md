@@ -51,14 +51,13 @@ reader deciding whether to upgrade needs; the install steps and the checksums be
 task check          # toolchain pin, fmt, clippy -D warnings, tests
 ```
 
-Run it on **both** platforms before tagging, and know that the numbers differ: two tests live behind
-`#[cfg(all(test, target_os = "macos"))]` in `crates/km-video-downloader/src/alert.rs` and run
-nowhere else. CI has no macOS runner, so a `task check` on a Mac is the only thing that compiles the
-`#[cfg(target_os = "macos")]` code at all.
+Run it on **both** platforms before tagging, and know that the numbers differ: two tests live in
+`crates/km-video-downloader/src/alert/macos.rs` and run on macOS alone. CI runs every platform on
+`master` and again on the tag, so a red run there stops the release before the installer is built.
 
 ### 3. Merge, then tag
 
-Open a pull request for the release branch and merge it once both CI jobs pass. Then tag the merge
+Open a pull request for the release branch and merge it once `CI result` passes. Then tag the merge
 commit on `master` with an annotated tag whose message is the bare version:
 
 ```sh

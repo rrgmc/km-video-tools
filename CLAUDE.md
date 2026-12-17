@@ -102,6 +102,11 @@ that.
 `km-video-downloader-console.exe` the one where `--help` has somewhere to go; a program cannot
 choose at run time which it is, the subsystem being a field in the PE header fixed by the linker.
 
+**Code only one platform compiles goes in a file of its own** (`src/<module>/windows.rs`,
+`macos.rs`, `other.rs`, picked by one `#[cfg] #[path] mod platform;`), and its path goes on that
+platform's `platforms` line in `.github/workflows/ci.yml`, so a pull request that changes it runs
+that platform. See `CI is tiered: Linux on a pull request, every platform before a release`.
+
 **Neither yt-dlp nor ffmpeg is bundled or linked**, which is what keeps this a plain Rust build with
 no C compiler, no bindgen and no libclang.
 

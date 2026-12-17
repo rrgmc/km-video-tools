@@ -819,13 +819,16 @@ argument around the fact.
 ## Nothing reaches master except through a pull request
 
 **A repository ruleset on `master` requires a pull request, and nobody can bypass it**, the owner
-included. It also requires both CI jobs, `check (ubuntu-latest)` and `check (windows-latest)`, to
-pass, and it refuses a force-push or a deletion of the branch.
+included. It also requires the one check `CI result` to pass on a branch that is up to date with
+`master`, and it refuses a force-push or a deletion of the branch.
 
-The repository is public, so `master` is what anybody who clones it builds. A direct push skips the
-Windows job, and that job is the only one that sees Windows path rules and the `#[cfg(windows)]`
-code. A bypass for the owner would leave the release commit as the one change that reaches `master`
-without CI, and that is the commit people install.
+The repository is public, so `master` is what anybody who clones it builds. A direct push skips CI,
+and a bypass for the owner would leave the release commit as the one change that reaches `master`
+without it, and that is the commit people install.
+
+**`CI result` and not the platform jobs.** `CI is tiered` below runs Windows and macOS only on some
+pull requests, and a required check that does not report holds the merge for good. `CI result`
+always reports, and fails when any job it waits on failed.
 
 **A pull request needs no approving review.** The project has one maintainer, and GitHub does not let
 an author approve their own pull request, so a required review would block every merge.
@@ -836,6 +839,28 @@ line is where the history says what a branch did.
 
 **Tags are outside the rule.** A release is tagged on `master` after its pull request merges, and the
 tag is pushed on its own. `RELEASE.md`'s *Merge, then tag* has the commands.
+
+## CI is tiered: Linux on a pull request, every platform before a release
+
+**A pull request runs Linux, and adds Windows or macOS only when it changes a file only that
+platform compiles.** Every platform runs on a push to `master`, on the release tag, on a change to a
+workflow, the toolchain pin or `Cargo.lock`, and on a pull request labelled `ci:full`. Documentation,
+changelog fragments and a version-only change build nothing. `.github/workflows/ci.yml` holds the
+path rules, through the reusable `changes` workflow of the personal-rules repository.
+
+**Linux is the quick tier because it is the cheapest runner**, and its path rules are the Unix ones
+macOS shares. GitHub bills Windows at 2x and macOS at 10x, and most changes here are shared code that
+Linux compiles the same way.
+
+**Code only one platform compiles lives in a file of its own**: `src/<module>/windows.rs`,
+`macos.rs` and `other.rs` beside the module, picked by one `#[cfg] #[path] mod platform;` and with
+the same functions in each, so call sites carry no `cfg`. The `platforms` lines in `ci.yml` name
+those files, and that is how a pull request knows to run Windows or macOS. A condition inside a
+shared file is invisible to them: a change there runs Linux only, unless the pull request carries
+`ci:full`.
+
+**The cost is a break on another platform that shows on `master` after the merge.** A red `master`
+run is fixed before anything else.
 
 ## The Windows installer is built by the tag, and the macOS package by hand
 
@@ -865,10 +890,9 @@ version the tree does not build therefore produces no artifact at all, rather th
 correctly labelled for a build nobody asked for. That is the failure `A staged folder is chosen by
 the manifest and named by the binary` describes, reached by a different road.
 
-**`task check` is not repeated in that workflow.** A tag sits on a merge commit that
-`check (ubuntu-latest)` and `check (windows-latest)` have already passed, which is what
-`Nothing reaches master except through a pull request` guarantees, and the round trip says more
-about the artifact than a second test run would.
+**The whole CI runs on the tag before the installer is built.** A pull request runs Linux alone
+unless it touched a platform's own files, so the tag is where every platform is proved before
+anything is attached; the `ci` job calls `ci.yml` and the build waits for it.
 
 `workflow_dispatch` is how the workflow is proved before a tag depends on it. GitHub offers the
 manual button for workflows on the default branch, so the dry run happens on `master`: the same job

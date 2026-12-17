@@ -1,22 +1,38 @@
 name: ci
 
-# **Two runners, because `std::path` is not the same program on both.** This is pure Rust with no C
-# dependencies, and that was long taken to mean one runner proved everything. It does not. Paths are
-# parsed by rules that differ per platform, and `list::destination` — which decides whether a line of
-# a list may name a folder — was written on Windows, passed there, and on Linux accepted `\windows`
-# and `C:\Windows`, a backslash being an ordinary filename character there. The first fix for that
-# then failed the other way round, because Windows takes the separator out of `anime\openings` and
-# hands back two spotless ordinary names. Each platform caught what the other could not, and only one
-# of them was running here.
+# Pull request runs are titled "PR #<number>: <title>"; an empty run-name keeps GitHub's default.
+run-name: >-
+  ${{ github.event_name == 'pull_request'
+  && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title)
+  || '' }}
+
+# **More than one runner, because `std::path` is not the same program on each.** This is pure Rust
+# with no C dependencies, and that was long taken to mean one runner proved everything. It does not.
+# Paths are parsed by rules that differ per platform, and `list::destination` — which decides
+# whether a line of a list may name a folder — was written on Windows, passed there, and on Linux
+# accepted `\windows` and `C:\Windows`, a backslash being an ordinary filename character there. The
+# first fix for that then failed the other way round, because Windows takes the separator out of
+# `anime\openings` and hands back two spotless ordinary names. Each platform caught what the other
+# could not, and only one of them was running here.
 #
-# It is not only paths. There is a `#[cfg(windows)]` in `profile`, two in `desktop` and the whole of
-# the downloader's `build.rs`, none of which any job compiled until the second runner existed.
+# It is not only paths. `child/windows.rs`, `desktop/windows.rs` and the downloader's
+# `build/windows.rs` compile on Windows alone, and `alert/macos.rs` and `desktop/macos.rs` on macOS
+# alone, so a runner that is not that platform never sees them.
 #
-# **macOS is deliberately still absent**, because it would prove nothing this pair does not: its path
-# rules are Unix's, so Linux covers them, and GitHub bills it at 10x against Windows' 2x. The day
-# something here is genuinely Darwin-shaped is the day to add it.
+# **Tiered: a pull request runs Linux, and every platform runs before anything ships.** Linux is the
+# quick tier because it is the cheapest runner and its path rules are the Unix ones macOS shares.
+# Windows joins a pull request that changes a file only Windows compiles, and macOS one that changes
+# a file only macOS compiles — the `platforms` lines below, which work because that code sits in
+# files of its own (`src/<module>/windows.rs`, `macos.rs`, `other.rs`). Every platform runs on a
+# push to master, in the merge queue, on the release tag, on a change to a workflow, the toolchain
+# pin or the lockfile, and on a pull request labelled `ci:full`. macOS is in that full set because a
+# release ships a macOS package and the window's menu is macOS code no other runner compiles; it is
+# not on every pull request because GitHub bills it at 10x against Windows' 2x.
 #
-# **`fail-fast: false`**, because the whole point is that one runner sees what the other cannot, and a
+# **`CI result` is the one check the ruleset requires.** A platform's own check does not report on a
+# pull request that skips it, and would hold every merge.
+#
+# **`fail-fast: false`**, because the whole point is that one runner sees what another cannot, and a
 # cancelled job is a platform that did not report.
 #
 # **No `--all-features`.** The workspace has exactly one feature — `km-video-downloader/desktop`,
@@ -34,26 +50,58 @@ name: ci
 on:
   push:
     branches: [master]
+  # labeled/unlabeled: the label ci:full runs every platform; adding or removing it re-runs CI.
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # The merge queue's runs, when the repository turns the queue on; they run every platform.
+  merge_group:
+  # release.yml runs this on the tag, with every platform, before it attaches anything.
+  workflow_call:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; every other run has a group of its own, because
+# a group keeps one waiting run and cancels the rest, and the full runs on master must all finish.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
 jobs:
+  # docs, version or code, and which parts changed: documentation, changelog fragments and a
+  # version-only change build nothing.
+  changes:
+    uses: RangelReale/personal-ai-rules/.github/workflows/changes.yml@v0.15.0
+    with:
+      version-files: Cargo.toml
+      # Read only by the release and by a person: the staging and installer scripts, the Taskfile,
+      # the developer checks, and the icon frames the example draws for the macOS bundle.
+      ignore: tools/ Taskfile.yml icon/*.png icon/*.icns
+      # Files only some platforms compile. A file two platforms compile is on both lines, and Linux,
+      # the quick tier, needs none.
+      platforms: |
+        windows: crates/km-video-core/src/child/windows.rs crates/km-video-downloader/src/desktop/windows.rs crates/km-video-downloader/build/windows.rs crates/km-video-downloader/src/alert/other.rs icon/km-video-downloader.ico
+        macos: crates/km-video-downloader/src/alert/macos.rs crates/km-video-downloader/src/desktop/macos.rs crates/km-video-core/src/child/other.rs crates/km-video-downloader/build/other.rs
+
   check:
     name: check (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.main == 'true'
     runs-on: ${{ matrix.os }}
 
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Linux always; Windows and macOS on a full run, or when a file only they compile changed.
+        os: >-
+          ${{ fromJSON(format('["ubuntu-latest"{0}{1}]',
+          (needs.changes.outputs.full == 'true' || contains(fromJSON(needs.changes.outputs.platforms), 'windows')) && ', "windows-latest"' || '',
+          (needs.changes.outputs.full == 'true' || contains(fromJSON(needs.changes.outputs.platforms), 'macos')) && ', "macos-latest"' || '')) }}
 
     steps:
       # v7 rather than v4: v4 targets Node 20, which the runners now force onto Node 24 and warn
@@ -88,9 +136,10 @@ jobs:
       # building this gets: a `--no-default-features` job would leave the window code unchecked
       # until somebody on a desktop noticed.
       #
-      # **Linux only, because there is nothing to install on the other one.** `wry` reaches WebView2
-      # on Windows and that ships with the OS, and no test here spawns a program. The day one does,
-      # ffmpeg has to arrive on both runners rather than this step growing an `else`.
+      # **Linux only, because there is nothing to install on the others.** `wry` reaches WebView2 on
+      # Windows and WKWebView on macOS, both of which ship with the OS, and no test here spawns a
+      # program. The day one does, ffmpeg has to arrive on every runner rather than this step growing
+      # an `else`.
       - name: Dependencies
         if: runner.os == 'Linux'
         run: |
@@ -114,7 +163,30 @@ jobs:
       # `--all-targets` compiles the test code too without paying to run a suite that is the same one
       # above less the two window tests the feature gates.
       #
-      # On both runners, for the reason the matrix exists at all: carving a platform out of a check
+      # On every runner, for the reason the matrix exists at all: carving a platform out of a check
       # wants a reason, and there is none here.
       - name: The browser-only build
         run: cargo clippy -p km-video-downloader --no-default-features --all-targets -- -D warnings
+
+  # Fragments in changelog.d/: their names and content, never their absence.
+  changelog:
+    needs: changes
+    if: github.event_name == 'pull_request'
+    uses: RangelReale/personal-ai-rules/.github/workflows/changelog-check.yml@v0.15.0
+
+  # The only check the ruleset requires. Skipped jobs pass, so a job can be added without touching
+  # the ruleset: list every other job in needs.
+  ci-result:
+    name: CI result
+    needs: [changes, check, changelog]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in success | skipped) ;; *) exit 1 ;; esac
+          done
